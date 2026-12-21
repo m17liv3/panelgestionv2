@@ -532,28 +532,7 @@
         </div>
         <button type="button" onclick="openPanelLinksEditor()">Editar enlaces</button>
       </div>
-      <div class="homePanelLinksGrid" id="homePanelLinksGrid">
-        <button type="button" class="homePanelLinkCard" data-panel-key="ibo" onclick="openPanelLink('ibo')">
-          <span>&#127760;</span>
-          <strong>Panel IBO</strong>
-          <small id="panelLinkStatus-ibo">Abrir panel</small>
-        </button>
-        <button type="button" class="homePanelLinkCard" data-panel-key="kds" onclick="openPanelLink('kds')">
-          <span>&#128250;</span>
-          <strong>Panel KDS PLAYER</strong>
-          <small id="panelLinkStatus-kds">Sin enlace</small>
-        </button>
-        <button type="button" class="homePanelLinkCard" data-panel-key="k13" onclick="openPanelLink('k13')">
-          <span>&#9889;</span>
-          <strong>Panel K13</strong>
-          <small id="panelLinkStatus-k13">Sin enlace</small>
-        </button>
-        <button type="button" class="homePanelLinkCard" data-panel-key="jordan" onclick="openPanelLink('jordan')">
-          <span>&#128081;</span>
-          <strong>Panel Jordan</strong>
-          <small id="panelLinkStatus-jordan">Sin enlace</small>
-        </button>
-      </div>
+      <div class="homePanelLinksGrid" id="homePanelLinksGrid"></div>
     </section>
 <div class="homeHiddenCounters" aria-hidden="true">
       <span id="stTotal">0</span>
@@ -630,6 +609,7 @@
     <div class="menuItem" onclick="openRenewalCalendar()"><span class="ico2">&#128197;</span> Calendario renovaciones</div>
     <div class="menuItem" onclick="openFinanceBalance()"><span class="ico2">&#128202;</span> Balance / finanzas</div>
     <div class="menuItem" onclick="openRaffles()"><span class="ico2">&#127873;</span> Sorteos clientes</div>
+    <div class="menuItem" onclick="openAppsConfigurator()"><span class="ico2">⚙️</span> Configurador de apps</div>
     <div class="menuItem" onclick="openFixedAppImage()"><span class="ico2">&#128444;</span> Links fijos APP</div>
     <div class="menuItem" onclick="openCartelera()"><span class="ico2">&#128249;</span> Cartelera del dia</div>
     <div class="menuItem" onclick="openMovieTemplates()"><span class="ico2">&#127916;</span> Plantillas Peliculas</div>
@@ -650,33 +630,31 @@
     <button class="sheet-close" onclick="closeSheet('panelLinksSheet','panelLinksOverlay')">x</button>
   </div>
   <div class="sheet-body">
-    <div class="panelLinksEditorIntro">Actualiza aquí los enlaces cuando cambien. Los botones de Inicio usarán siempre la última URL guardada.</div>
-
-    <div class="formGroup">
-      <label>Panel IBO</label>
-      <input type="url" id="panelLinkInput-ibo" placeholder="https://...">
-    </div>
-    <div class="formGroup">
-      <label>Panel KDS PLAYER</label>
-      <input type="url" id="panelLinkInput-kds" placeholder="https://...">
-    </div>
-    <div class="formGroup">
-      <label>Panel K13</label>
-      <input type="url" id="panelLinkInput-k13" placeholder="https://...">
-    </div>
-    <div class="formGroup">
-      <label>Panel Jordan</label>
-      <input type="url" id="panelLinkInput-jordan" placeholder="https://...">
-    </div>
-
-    <div id="panelLinksEditorStatus" class="panelLinksEditorStatus">Los enlaces se guardan online para tu usuario. Si cambias de móvil o navegador, se cargarán automáticamente.</div>
-
-    <button class="btnFull primary" onclick="savePanelLinksEditor()">Guardar enlaces</button>
-    <button class="btnFull gray" onclick="closeSheet('panelLinksSheet','panelLinksOverlay')" style="margin-top:8px">Cerrar</button>
+    <div class="panelLinksEditorIntro">Personaliza los accesos rápidos: nombre, enlace, emoticono y orden.</div>
+    <div id="panelCatalogRows" class="managedCatalogRows"></div>
+    <button type="button" class="catalogAdd" onclick="addPanelCatalogRow()">＋ Añadir panel</button>
+    <div id="panelLinksEditorStatus" class="panelLinksEditorStatus" role="status"></div>
+    <button type="button" class="btnFull primary" id="savePanelCatalogBtn" onclick="savePanelLinksEditor()">Guardar enlaces</button>
+    <button type="button" class="btnFull gray" onclick="closeSheet('panelLinksSheet','panelLinksOverlay')">Cancelar</button>
   </div>
 </div>
 
 
+
+<!-- CONFIGURADOR DE APPS -->
+<div class="sheet-overlay" id="appsCatalogOverlay" onclick="closeSheet('appsCatalogSheet','appsCatalogOverlay')"></div>
+<div class="sheet compactSheet" id="appsCatalogSheet">
+  <div class="sheet-handle"></div>
+  <div class="sheet-header"><h3>⚙️ Configurador de apps</h3><button class="sheet-close" aria-label="Cerrar" onclick="closeSheet('appsCatalogSheet','appsCatalogOverlay')">×</button></div>
+  <div class="sheet-body">
+    <p class="panelLinksEditorIntro">Define las apps disponibles y qué datos requieren. Las apps retiradas conservan los datos de los clientes que ya las tienen.</p>
+    <div id="appsCatalogRows" class="managedCatalogRows"></div>
+    <button type="button" class="catalogAdd" onclick="addAppsCatalogRow()">＋ Añadir app</button>
+    <div id="appsCatalogStatus" class="panelLinksEditorStatus" role="status"></div>
+    <button type="button" class="btnFull primary" id="saveAppsCatalogBtn" onclick="saveAppsCatalogEditor()">Guardar apps</button>
+    <button type="button" class="btnFull gray" onclick="closeSheet('appsCatalogSheet','appsCatalogOverlay')">Cancelar</button>
+  </div>
+</div>
 
 <!-- CONFIRM PREMIUM SHEET -->
 <div class="sheet-overlay" id="confirmOverlay" onclick="closePrettyConfirm()"></div>
@@ -806,6 +784,11 @@
         <label>Expiracion <span class="required-star">*</span></label>
         <input type="date" id="fExpiry"/>
       </div>
+    </div>
+    <div class="formGroup">
+      <label id="connectionSelectorLabel">Conexiones simultáneas</label>
+      <input type="hidden" id="fConnections" value="1"/>
+      <div class="connectionSelector" id="connectionSelector" role="group" aria-labelledby="connectionSelectorLabel"></div>
     </div>
     <div class="formGroup">
       <label>Apps instaladas <span class="required-star">*</span> (primera = principal)</label>

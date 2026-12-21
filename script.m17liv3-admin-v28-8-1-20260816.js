@@ -6,7 +6,7 @@ var USE_SUPABASE = !!(CONFIG.useSupabase && CONFIG.supabaseUrl && CONFIG.supabas
 var SUPABASE_TABLE = CONFIG.supabaseTable || 'clientes';
 var SUPABASE_APP_SETTINGS_TABLE = CONFIG.supabaseAppSettingsTable || 'app_settings';
 var supabaseDb = null;
-var APPS = [
+var DEFAULT_APPS = [
   { name: 'M17LIV3', needsMac: false, needsCode: false },
   { name: 'IBO PLAYER', needsMac: true, needsCode: true },
   { name: 'KDSPLAYER', needsMac: false, needsCode: false },
@@ -18,6 +18,7 @@ var APPS = [
   { name: 'HOT IPTV', needsMac: true, needsCode: false },
   { name: 'OTRA APP NO CONOCIDA', needsMac: false, needsCode: false, isOther: true }
 ];
+var APPS = DEFAULT_APPS.map(function(a){ return Object.assign({}, a); });
 var clients = [];
 if (!USE_SUPABASE) {
   try { clients = JSON.parse(localStorage.getItem('m17_clients') || '[]'); } catch(e) { clients = []; }
@@ -196,6 +197,7 @@ function dbRowToClient(row) {
     pass: row.password || '',
     phone: row.telefono || row.phone || '',
     service: row.servicio || 'TODO',
+    connections: normalizeConnections(row.conexiones),
     expiry: row.expiracion || '',
     notes: storedNotes.notes,
     tags: normalizeClientTags(row.etiquetas || row.tags || ''),
@@ -219,6 +221,7 @@ function clientToDbPayload(c) {
     password: c.pass || '',
     telefono: c.phone || '',
     servicio: c.service || 'TODO',
+    conexiones: normalizeConnections(c.connections),
     expiracion: c.expiry || null,
     apps: JSON.stringify(c.apps || []),
     notas: packClientStoredNotes(c.notes || '', c.clientCode || ''),
@@ -1711,6 +1714,7 @@ async function completeSupabaseLogin(fromSavedSession) {
   try {
     await loadCustomizationFromStore(false);
     await loadClientsFromStore();
+    await Promise.all([loadPanelLinksFromStore(false), loadAppsCatalogFromStore(false)]);
     await loadRenewals(false);
     try { if (typeof loadFinanceMovements === 'function') await loadFinanceMovements(false); } catch(e) { console.warn('No se pudo cargar finanzas para inicio', e); }
     setMfaVisible(false);
@@ -1937,6 +1941,7 @@ async function doLogin() {
 
     var okPass = ADMIN_PASS_HASH && (await sha256Text(p)) === ADMIN_PASS_HASH;
     if (u === ADMIN_USER && okPass) {
+      await Promise.all([loadPanelLinksFromStore(false), loadAppsCatalogFromStore(false)]);
       showAppAfterLogin();
     } else {
       if(err) err.style.display = 'block';
@@ -1975,6 +1980,10 @@ async function doLogout() {
     try { await supabaseDb.auth.signOut(); } catch(e) {}
   }
   clients = [];
+  ++panelCatalogRequest; ++appsCatalogRequest;
+  panelCatalogReady = false; appsCatalogReady = false;
+  panelLinks = [];
+  APPS = DEFAULT_APPS.map(function(a){return Object.assign({},a);});
   var mp = document.getElementById('mfaPage');
   if (mp) mp.style.display = 'none';
   var ap = document.getElementById('appPage');
@@ -2330,7 +2339,7 @@ function buildClientExportRows() {
   return clients.map(function(c){
     var svc = c.service === 'ESPANA' ? 'ESPAÑA' : c.service;
     var appsStr=(c.apps||[]).map(function(a){var s=a.name;if(a.customName) s+=' ('+a.customName+')';if(a.mac) s+=' MAC:'+a.mac;if(a.code) s+=' CODE:'+a.code;return s;}).join(' | ');
-    return {'ID':c.id,'ID cliente':c.clientCode||'','Nombre':c.name,'Usuario':c.user,'Contrasena':c.pass,'Telefono':c.phone||'','Servicio':svc,'Expiracion':c.expiry,'Apps':appsStr,'Etiquetas':normalizeClientTags(c.tags).join(', '),'Notas':c.notes,'AvisoRenovacion':isRenewalNoticeCurrent(c)?'SI':'NO','FechaAviso':c.avisoRenovacionFecha?String(c.avisoRenovacionFecha).split('T')[0]:'','ContestadoAviso':clientHasAnsweredRenewalNotice(c)?'SI':'NO','FechaContestacion':c.avisoRenovacionContestadoFecha?String(c.avisoRenovacionContestadoFecha).split('T')[0]:'','Creado':c.createdAt?String(c.createdAt).split('T')[0]:''};
+    return {'ID':c.id,'ID cliente':c.clientCode||'','Nombre':c.name,'Usuario':c.user,'Contrasena':c.pass,'Telefono':c.phone||'','Servicio':svc,'Conexiones':normalizeConnections(c.connections),'Expiracion':c.expiry,'Apps':appsStr,'Etiquetas':normalizeClientTags(c.tags).join(', '),'Notas':c.notes,'AvisoRenovacion':isRenewalNoticeCurrent(c)?'SI':'NO','FechaAviso':c.avisoRenovacionFecha?String(c.avisoRenovacionFecha).split('T')[0]:'','ContestadoAviso':clientHasAnsweredRenewalNotice(c)?'SI':'NO','FechaContestacion':c.avisoRenovacionContestadoFecha?String(c.avisoRenovacionContestadoFecha).split('T')[0]:'','Creado':c.createdAt?String(c.createdAt).split('T')[0]:''};
   });
 }
 
@@ -3835,218 +3844,254 @@ async function exportFinanceExcel() {
 
 
 
-// ========== PANELES EXTERNOS EDITABLES ==========
+// ========== CATÁLOGOS PERSONALIZABLES ==========
+var SUPABASE_CATALOG_TABLE = CONFIG.supabaseCatalogTable || 'm17_configuraciones';
+var OTHER_APP_NAME = 'OTRA APP NO CONOCIDA';
 var DEFAULT_PANEL_LINKS = [
-  { key: 'ibo', label: 'Panel IBO', url: 'https://damaplay.top/panelr/m17live/' },
-  { key: 'kds', label: 'Panel KDS PLAYER', url: '' },
-  { key: 'k13', label: 'Panel K13', url: '' },
-  { key: 'jordan', label: 'Panel Jordan', url: '' }
+  { key: 'ibo', label: 'Panel IBO', emoji:'🌐', url: 'https://damaplay.top/panelr/m17live/' },
+  { key: 'kds', label: 'Panel KDS PLAYER', emoji:'📺', url: '' },
+  { key: 'k13', label: 'Panel K13', emoji:'⚡', url: '' },
+  { key: 'jordan', label: 'Panel Jordan', emoji:'👑', url: '' }
 ];
+var PANEL_EMOJIS = ['🌐','📺','⚡','👑','🚀','⭐','🔥','🛡️','🔐','🔑','💻','📱','🎬','🎮','⚙️','📊','🔗','🏠','💎','🛰️','🎯','🟢','🟣','🧩','📡','🛠️','💬','🎵'];
+var PANEL_LOCAL_KEY = 'm17_panel_catalog_v2';
+var APPS_LOCAL_KEY = 'm17_apps_catalog_v1';
+var panelCatalogReady = false;
+var appsCatalogReady = false;
+var panelCatalogRequest = 0;
+var appsCatalogRequest = 0;
 
-function normalizePanelUrl(url) {
-  url = String(url || '').trim();
+function normalizePanelUrl(value) {
+  var url = String(value || '').trim();
   if (!url) return '';
-  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
-  return url;
-}
-
-function panelLinkByKey(key) {
-  var found = (panelLinks || []).find(function(p){ return p.key === key; });
-  if (found) return found;
-  return DEFAULT_PANEL_LINKS.find(function(p){ return p.key === key; }) || { key:key, label:key, url:'' };
-}
-
-function panelLinksMerged(rows) {
-  rows = rows || [];
-  return DEFAULT_PANEL_LINKS.map(function(base){
-    var found = rows.find(function(r){ return r.key === base.key; });
-    return {
-      key: base.key,
-      label: base.label,
-      url: found && typeof found.url !== 'undefined' ? (found.url || '') : (base.url || '')
-    };
-  });
-}
-
-function renderPanelLinks() {
-  var list = panelLinksMerged(panelLinks && panelLinks.length ? panelLinks : []);
-  panelLinks = list;
-  list.forEach(function(p){
-    var status = document.getElementById('panelLinkStatus-' + p.key);
-    var card = document.querySelector('[data-panel-key="'+p.key+'"]');
-    var hasUrl = !!normalizePanelUrl(p.url);
-    if (status) status.textContent = hasUrl ? 'Abrir panel' : 'Sin enlace';
-    if (card) {
-      card.classList.toggle('disabled', !hasUrl);
-      card.setAttribute('aria-disabled', hasUrl ? 'false' : 'true');
-    }
-  });
-}
-
-function refreshPanelLinksSoon() {
-  renderPanelLinks();
-
-  var run = function(){
-    loadPanelLinksFromStore(false).then(function(){
-      renderPanelLinks();
-    }).catch(function(e){
-      console.warn('No se pudieron refrescar paneles:', e);
-      renderPanelLinks();
-    });
-  };
-
-  run();
-  setTimeout(run, 1200);
-  setTimeout(run, 3000);
-}
-
-async function loadPanelLinksFromStore(showErrors) {
-  var localKey = 'm17_panel_links_v1';
+  if (!/^https?:\/\//i.test(url)) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !/^[^/]+:\d+(?:\/|$)/.test(url)) return '';
+    url = 'https://' + url;
+  }
   try {
-    if (!USE_SUPABASE) {
-      var localRows = JSON.parse(localStorage.getItem(localKey) || '[]');
-      panelLinks = panelLinksMerged(localRows);
-      renderPanelLinks();
-      return panelLinks;
-    }
-
-    var db = initSupabase();
-    var result = await db.from(SUPABASE_PANEL_LINKS_TABLE).select('*');
-    if (result.error) throw result.error;
-
-    var rows = (result.data || []).map(function(r){
-      return { key: r.panel_key || r.key || '', label: r.label || '', url: r.url || '' };
-    }).filter(function(r){ return r.key; });
-
-    panelLinks = panelLinksMerged(rows);
-    try { localStorage.setItem(localKey, JSON.stringify(panelLinks)); } catch(e) {}
-    renderPanelLinks();
-    return panelLinks;
-  } catch(e) {
-    console.warn('No se pudieron cargar enlaces online:', e);
-    try {
-      var fallbackRows = JSON.parse(localStorage.getItem(localKey) || '[]');
-      panelLinks = panelLinksMerged(fallbackRows);
-    } catch(ex) {
-      panelLinks = panelLinksMerged([]);
-    }
-    renderPanelLinks();
-    if (showErrors && typeof showToast === 'function') showToast('No se pudieron cargar enlaces online. Revisa Supabase.', 'error');
-    return panelLinks;
-  }
+    var parsed = new URL(url);
+    if (!/^https?:$/.test(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) return '';
+    return parsed.href;
+  } catch(e) { return ''; }
 }
-
-async function savePanelLinksToStore(values) {
-  var localKey = 'm17_panel_links_v1';
-  var rows = panelLinksMerged(values || []);
-
-  if (USE_SUPABASE) {
-    var db = initSupabase();
-    var userRes = db.auth && db.auth.getUser ? await db.auth.getUser() : null;
-    var user = userRes && userRes.data && userRes.data.user ? userRes.data.user : null;
-    if (!user || !user.id) throw new Error('No hay usuario autenticado para guardar enlaces online.');
-
-    for (var i = 0; i < rows.length; i++) {
-      var r = rows[i];
-      var payload = {
-        owner_id: user.id,
-        panel_key: r.key,
-        label: r.label,
-        url: normalizePanelUrl(r.url),
-        updated_at: new Date().toISOString()
-      };
-
-      var existing = await db.from(SUPABASE_PANEL_LINKS_TABLE)
-        .select('id')
-        .eq('owner_id', user.id)
-        .eq('panel_key', r.key)
-        .maybeSingle();
-
-      if (existing.error) throw existing.error;
-
-      var res;
-      if (existing.data && existing.data.id) {
-        res = await db.from(SUPABASE_PANEL_LINKS_TABLE)
-          .update(payload)
-          .eq('id', existing.data.id);
-      } else {
-        res = await db.from(SUPABASE_PANEL_LINKS_TABLE)
-          .insert(payload);
-      }
-      if (res.error) throw res.error;
-    }
-  }
-
-  panelLinks = rows;
-  try { localStorage.setItem(localKey, JSON.stringify(rows)); } catch(e) {}
-  renderPanelLinks();
-  return rows;
+function normalizePanels(rows) {
+  var seen = new Set();
+  return (Array.isArray(rows)?rows:[]).filter(function(p){return p && typeof p==='object';}).map(function(p){
+    return {key:String(p.key||genId()),label:String(p.label||'').trim(),emoji:String(p.emoji||'🌐').trim()||'🌐',url:normalizePanelUrl(p.url)};
+  }).filter(function(p){if(!p.label || seen.has(p.key))return false;seen.add(p.key);return true;});
 }
-
-async function openPanelLink(key) {
-  var p = panelLinkByKey(key);
-  var url = normalizePanelUrl(p.url);
-
-  if (!url) {
-    var status = document.getElementById('panelLinkStatus-' + key);
-    if (status) status.textContent = 'Buscando...';
-    await loadPanelLinksFromStore(false);
-    p = panelLinkByKey(key);
-    url = normalizePanelUrl(p.url);
+function panelLinksMerged(rows) {
+  return DEFAULT_PANEL_LINKS.map(function(base){
+    var found = (rows||[]).find(function(r){return r.key===base.key;});
+    return Object.assign({},base,found?{url:normalizePanelUrl(found.url)}:{});
+  });
+}
+function normalizeAppsCatalog(rows) {
+  var seen=new Set();
+  return (Array.isArray(rows)?rows:[]).filter(function(a){return a && typeof a==='object';}).map(function(a){
+    var name=String(a.name||'').trim();
+    return {name:name,needsMac:name!==OTHER_APP_NAME && !!a.needsMac,needsCode:name!==OTHER_APP_NAME && !!a.needsCode,isOther:name===OTHER_APP_NAME};
+  }).filter(function(a){var k=a.name.toLocaleLowerCase('es');if(!k||seen.has(k))return false;seen.add(k);return true;});
+}
+async function catalogOwner() {
+  var res=await initSupabase().auth.getUser();
+  if(res.error) throw res.error;
+  if(!res.data || !res.data.user) throw new Error('Inicia sesión para guardar la configuración.');
+  return res.data.user.id;
+}
+async function readManagedCatalog(key) {
+  if(!USE_SUPABASE) {
+    var raw=localStorage.getItem(key==='paneles'?PANEL_LOCAL_KEY:APPS_LOCAL_KEY);
+    return raw===null ? null : JSON.parse(raw);
   }
-
-  if (!url) {
-    await new Promise(function(resolve){ setTimeout(resolve, 700); });
-    await loadPanelLinksFromStore(false);
-    p = panelLinkByKey(key);
-    url = normalizePanelUrl(p.url);
-  }
-
-  renderPanelLinks();
-
-  if (!url) {
-    showToast('Todavía no hay enlace para ' + (p.label || key), 'warning');
-    openPanelLinksEditor();
+  var owner=await catalogOwner();
+  var result=await initSupabase().from(SUPABASE_CATALOG_TABLE).select('contenido').eq('owner_id',owner).eq('clave',key).maybeSingle();
+  if(result.error) throw result.error;
+  return result.data ? result.data.contenido : null;
+}
+async function writeManagedCatalog(key, rows) {
+  if(!USE_SUPABASE) {
+    localStorage.setItem(key==='paneles'?PANEL_LOCAL_KEY:APPS_LOCAL_KEY,JSON.stringify(rows));
     return;
   }
-
-  window.open(url, '_blank', 'noopener');
+  var owner=await catalogOwner();
+  var result=await initSupabase().from(SUPABASE_CATALOG_TABLE).upsert({owner_id:owner,clave:key,contenido:rows,updated_at:new Date().toISOString()},{onConflict:'owner_id,clave'});
+  if(result.error) throw result.error;
 }
-
+async function loadLegacyPanelLinks() {
+  if(!USE_SUPABASE) {
+    try{return panelLinksMerged(JSON.parse(localStorage.getItem('m17_panel_links_v1')||'[]'));}catch(e){return panelLinksMerged([]);}
+  }
+  var owner=await catalogOwner();
+  var result=await initSupabase().from(SUPABASE_PANEL_LINKS_TABLE).select('*').eq('owner_id',owner);
+  if(result.error) throw result.error;
+  var rows=(result.data||[]).map(function(r){return {key:r.panel_key||r.key,label:r.label,url:r.url};});
+  // Mantiene también aquellos enlaces adicionales existentes en la tabla anterior.
+  return panelLinksMerged(rows).concat(normalizePanels(rows.filter(function(r){return r.key && !DEFAULT_PANEL_LINKS.some(function(d){return d.key===r.key;});})));
+}
+async function loadPanelLinksFromStore(showErrors) {
+  var request=++panelCatalogRequest;
+  try {
+    var rows=await readManagedCatalog('paneles');
+    if(rows===null) rows=await loadLegacyPanelLinks();
+    if(request===panelCatalogRequest){panelLinks=normalizePanels(rows);panelCatalogReady=true;}
+  } catch(e) {
+    console.warn('Configuración de paneles no disponible',e);
+    if(request===panelCatalogRequest) {
+      panelCatalogReady=false;
+      try {
+        var legacy=await loadLegacyPanelLinks();
+        if(request===panelCatalogRequest) panelLinks=legacy;
+      }catch(ex){if(request===panelCatalogRequest && !panelLinks.length)panelLinks=panelLinksMerged([]);}
+      if(showErrors)showToast('No se pudo cargar la configuración online.', 'error');
+    }
+  }
+  renderPanelLinks();
+  return panelLinks;
+}
+async function loadAppsCatalogFromStore(showErrors) {
+  var request=++appsCatalogRequest;
+  try {
+    var rows=await readManagedCatalog('apps');
+    if(request===appsCatalogRequest){APPS=normalizeAppsCatalog(rows===null?DEFAULT_APPS:rows);appsCatalogReady=true;}
+  }catch(e){
+    console.warn('Catálogo de apps no disponible',e);
+    if(request===appsCatalogRequest){appsCatalogReady=false;if(showErrors) showToast('No se pudo cargar el configurador online.', 'error');}
+  }
+  return APPS;
+}
+function renderPanelLinks() {
+  var grid=document.getElementById('homePanelLinksGrid');if(!grid)return;
+  grid.replaceChildren();
+  var rows=panelLinks.length||panelCatalogReady?panelLinks:DEFAULT_PANEL_LINKS;
+  if(!rows.length){
+    var empty=document.createElement('p');empty.className='panelLinksEditorIntro';empty.textContent='Sin accesos rápidos. Añade tu primer panel.';grid.append(empty);return;
+  }
+  rows.forEach(function(p){
+    var card=document.createElement('button');card.type='button';card.className='homePanelLinkCard'+(normalizePanelUrl(p.url)?'':' disabled');
+    card.dataset.panelKey=p.key;
+    var emoji=document.createElement('span');emoji.textContent=p.emoji;emoji.setAttribute('aria-hidden','true');
+    var title=document.createElement('strong');title.textContent=p.label;
+    var status=document.createElement('small');status.textContent=normalizePanelUrl(p.url)?'Abrir panel':'Sin enlace';
+    card.append(emoji,title,status);card.onclick=function(){openPanelLink(p.key);};grid.append(card);
+  });
+}
+function refreshPanelLinksSoon() {
+  renderPanelLinks();
+  if(!USE_SUPABASE || document.getElementById('appPage').classList.contains('active')) {
+    loadPanelLinksFromStore(false);
+    loadAppsCatalogFromStore(false);
+  }
+}
+function openPanelLink(key) {
+  var p=panelLinks.find(function(x){return x.key===key;})||(!panelCatalogReady?DEFAULT_PANEL_LINKS.find(function(x){return x.key===key;}):null);
+  if(!p||!normalizePanelUrl(p.url)){showToast('Todavía no hay enlace configurado.','warning');openPanelLinksEditor();return;}
+  window.open(normalizePanelUrl(p.url),'_blank','noopener,noreferrer');
+}
+function catalogField(label, value, className, type, placeholder) {
+  var wrap=document.createElement('label');wrap.className='catalogField';
+  var txt=document.createElement('span');txt.textContent=label;
+  var input=document.createElement('input');input.type=type||'text';input.className=className;input.value=value||'';input.placeholder=placeholder||'';
+  input.autocomplete='off';wrap.append(txt,input);return wrap;
+}
+function catalogButton(text, title, action, className) {
+  var btn=document.createElement('button');btn.type='button';btn.className=className||'catalogMiniBtn';btn.textContent=text;btn.title=title;btn.setAttribute('aria-label',title);btn.onclick=action;return btn;
+}
+function catalogRowHeader(row, title, list) {
+  var top=document.createElement('div');top.className='catalogRowHeader';
+  var h=document.createElement('strong');h.textContent=title;
+  var buttons=document.createElement('div');buttons.className='catalogRowActions';
+  buttons.append(
+    catalogButton('↑','Subir',function(){if(row.previousElementSibling) list.insertBefore(row,row.previousElementSibling);}),
+    catalogButton('↓','Bajar',function(){if(row.nextElementSibling) list.insertBefore(row.nextElementSibling,row);}),
+    catalogButton('✕','Quitar',function(){row.remove();},'catalogMiniBtn catalogDelete')
+  );
+  top.append(h,buttons);return top;
+}
+function addPanelCatalogRow(p) {
+  p=p||{};var list=document.getElementById('panelCatalogRows');
+  var row=document.createElement('div');row.className='managedCatalogRow';row.dataset.key=p.key||genId();
+  row.append(catalogRowHeader(row,'Acceso rápido',list));
+  var basic=document.createElement('div');basic.className='panelCatalogBasic';
+  var icon=catalogField('Emoticono',p.emoji||'🌐','catalogEmoji','text','🌐');
+  var input=icon.querySelector('input');input.maxLength=24;input.setAttribute('aria-label','Emoticono personalizado');
+  basic.append(icon,catalogField('Nombre',p.label,'catalogName','text','Ej. Mi panel'));
+  row.append(basic,catalogField('Enlace',p.url,'catalogUrl','text','https://...'));
+  var palette=document.createElement('details');palette.className='emojiPicker';
+  var summary=document.createElement('summary');summary.textContent='Elegir emoticono';palette.append(summary);
+  var emojis=document.createElement('div');emojis.className='emojiGrid';
+  PANEL_EMOJIS.forEach(function(e){emojis.append(catalogButton(e,'Elegir '+e,function(){input.value=e;palette.open=false;},'emojiChoice'));});
+  palette.append(emojis);row.append(palette);list.append(row);
+}
 async function openPanelLinksEditor() {
-  await loadPanelLinksFromStore(false);
-  var set = function(key){
-    var input = document.getElementById('panelLinkInput-' + key);
-    if (input) input.value = panelLinkByKey(key).url || '';
-  };
-  set('ibo'); set('kds'); set('k13'); set('jordan');
-  var st = document.getElementById('panelLinksEditorStatus');
-  if (st) st.textContent = 'Actualiza los enlaces y pulsa Guardar enlaces. Se sincronizan entre Windows y móvil.';
+  await loadPanelLinksFromStore(true);
+  var list=document.getElementById('panelCatalogRows');list.replaceChildren();panelLinks.forEach(addPanelCatalogRow);
+  document.getElementById('panelLinksEditorStatus').textContent=panelCatalogReady?(USE_SUPABASE?'Los cambios se sincronizan con tu cuenta.':'Los cambios se guardan en este dispositivo.'):'No disponible. Comprueba la conexión o ejecuta la actualización SQL incluida.';
+  document.getElementById('savePanelCatalogBtn').disabled=!panelCatalogReady;
   openSheet('panelLinksSheet','panelLinksOverlay');
 }
-
 async function savePanelLinksEditor() {
-  var btn = null;
+  var btn=document.getElementById('savePanelCatalogBtn'), st=document.getElementById('panelLinksEditorStatus');
   try {
-    var values = DEFAULT_PANEL_LINKS.map(function(base){
-      var input = document.getElementById('panelLinkInput-' + base.key);
-      return { key: base.key, label: base.label, url: normalizePanelUrl(input ? input.value : '') };
+    if(!panelCatalogReady)throw new Error('La configuración online no está disponible.');
+    var rows=Array.from(document.querySelectorAll('#panelCatalogRows .managedCatalogRow')).map(function(row,i){
+      var label=row.querySelector('.catalogName').value.trim(), raw=row.querySelector('.catalogUrl').value.trim(), url=normalizePanelUrl(raw);
+      if(!label)throw new Error('Escribe el nombre del panel '+(i+1)+'.');
+      if(raw&&!url)throw new Error('Enlace no válido en '+label+'. Usa http o https.');
+      return {key:row.dataset.key,label:label,url:url,emoji:row.querySelector('.catalogEmoji').value.trim()||'🌐'};
     });
-    var buttons = document.querySelectorAll('#panelLinksSheet .btnFull.primary');
-    btn = buttons && buttons.length ? buttons[0] : null;
-    if (btn) { btn.disabled = true; btn.textContent = 'Guardando...'; }
-    await savePanelLinksToStore(values);
-    var st = document.getElementById('panelLinksEditorStatus');
-    if (st) st.textContent = 'Enlaces guardados correctamente.';
-    showToast('Enlaces de paneles guardados');
-    closeSheet('panelLinksSheet','panelLinksOverlay');
-  } catch(e) {
-    var st2 = document.getElementById('panelLinksEditorStatus');
-    if (st2) st2.textContent = 'Error al guardar: ' + (e && e.message ? e.message : 'desconocido');
-    showToast('Error al guardar enlaces', 'error');
-  }
-  if (btn) { btn.disabled = false; btn.textContent = 'Guardar enlaces'; }
+    btn.disabled=true;btn.textContent='Guardando…';
+    await writeManagedCatalog('paneles',rows);
+    ++panelCatalogRequest;panelLinks=rows;renderPanelLinks();closeSheet('panelLinksSheet','panelLinksOverlay');showToast('Paneles guardados.');
+  }catch(e){st.textContent='No guardado: '+e.message;showToast('No se pudieron guardar los paneles.','error');}
+  finally{btn.disabled=!panelCatalogReady;btn.textContent='Guardar enlaces';}
 }
+function addAppsCatalogRow(a) {
+  a=a||{};var list=document.getElementById('appsCatalogRows');
+  var row=document.createElement('div');row.className='managedCatalogRow';
+  var other=a.name===OTHER_APP_NAME;
+  row.append(catalogRowHeader(row,other?'App personalizada':'Aplicación',list));
+  var name=catalogField('Nombre de la app',a.name,'catalogAppName','text','Ej. NUEVA APP');
+  if(other)name.querySelector('input').readOnly=true;
+  row.append(name);
+  if(!other){
+    var options=document.createElement('div');options.className='catalogToggles';
+    ['MAC','Código'].forEach(function(txt,i){
+      var label=document.createElement('label');var check=document.createElement('input');check.type='checkbox';check.className=i?'catalogNeedsCode':'catalogNeedsMac';check.checked=!!(i?a.needsCode:a.needsMac);label.append(check,document.createTextNode('Requiere '+txt));options.append(label);
+    });
+    row.append(options);
+  }else{
+    var note=document.createElement('small');note.className='panelLinksEditorIntro';note.textContent='Permite introducir manualmente una app y sus datos.';row.append(note);
+  }
+  list.append(row);
+}
+async function openAppsConfigurator() {
+  closeSheet('menuSheet','menuOverlay');
+  await loadAppsCatalogFromStore(true);
+  var list=document.getElementById('appsCatalogRows');list.replaceChildren();APPS.forEach(addAppsCatalogRow);
+  document.getElementById('appsCatalogStatus').textContent=appsCatalogReady?(USE_SUPABASE?'Los cambios se sincronizan con tu cuenta.':'Los cambios se guardan en este dispositivo.'):'No disponible. Comprueba la conexión o ejecuta la actualización SQL incluida.';
+  document.getElementById('saveAppsCatalogBtn').disabled=!appsCatalogReady;
+  openSheet('appsCatalogSheet','appsCatalogOverlay');
+}
+async function saveAppsCatalogEditor() {
+  var btn=document.getElementById('saveAppsCatalogBtn'),st=document.getElementById('appsCatalogStatus');
+  try{
+    if(!appsCatalogReady)throw new Error('La configuración online no está disponible.');
+    var seen=new Set();
+    var rows=Array.from(document.querySelectorAll('#appsCatalogRows .managedCatalogRow')).map(function(row,i){
+      var name=row.querySelector('.catalogAppName').value.trim();
+      if(!name)throw new Error('Escribe el nombre de la app '+(i+1)+'.');
+      var key=name.toLocaleLowerCase('es');if(seen.has(key))throw new Error('App duplicada: '+name);seen.add(key);
+      var other=name.toUpperCase()===OTHER_APP_NAME;
+      return {name:other?OTHER_APP_NAME:name,needsMac:!other && !!row.querySelector('.catalogNeedsMac')?.checked,needsCode:!other && !!row.querySelector('.catalogNeedsCode')?.checked,isOther:other};
+    });
+    btn.disabled=true;btn.textContent='Guardando…';
+    await writeManagedCatalog('apps',rows);
+    ++appsCatalogRequest;APPS=normalizeAppsCatalog(rows);closeSheet('appsCatalogSheet','appsCatalogOverlay');showToast('Catálogo de apps guardado.');
+  }catch(e){st.textContent='No guardado: '+e.message;showToast('No se pudo guardar el catálogo.','error');}
+  finally{btn.disabled=!appsCatalogReady;btn.textContent='Guardar apps';}
+}
+
 // ========== FIN PANELES EXTERNOS EDITABLES ==========
 
 // ========== PANEL APP IBO ==========
@@ -4290,7 +4335,7 @@ function renderCards() {
     if (!filtered.length) empty.innerHTML = '<div class="ico">&#128250;</div><div>No hay clientes para este filtro</div>';
   }
   filtered.forEach(function(c) {
-    var mainApp = c.apps && c.apps.length ? c.apps[0].name : '-';
+    var mainApp = getClientMainApp(c);
     var svcLabel = c.service === 'ESPANA' ? 'ESPAÑA' : (c.service || 'TODO');
     var cardStatus = getStatus(c.expiry);
     var visualState = clientHasPendingPayment(c) ? 'pending' : (cardStatus === 'exp' ? 'expired' : (cardStatus === 'warn' ? 'warning' : 'active'));
@@ -4303,7 +4348,7 @@ function renderCards() {
       '<button type="button" class="clientCard-summary" data-id="'+esc(c.id)+'" aria-expanded="'+(isExpanded?'true':'false')+'" onclick="toggleClientCardExpanded(this.dataset.id)">' +
         '<span class="clientCard-summaryInfo">' +
           '<strong class="clientCard-name">' + esc(c.name) + '</strong>' +
-          '<small class="clientCard-app">' + esc(mainApp) + '</small>' +
+          '<small class="clientCard-app">' + esc(mainApp) + '</small>' + connectionBadgeHtml(c.connections) +
         '</span>' +
         '<span class="clientCard-summaryStatus">' +
           summaryStatusHtml +
@@ -4358,81 +4403,122 @@ function renderCards() {
   updateStats();
 }
 
-function buildAppsGrid() {
-  var grid = document.getElementById('appsGrid');
-  grid.innerHTML = '';
-  selectedApps = [];
-  APPS.forEach(function(app) {
-    var chip = document.createElement('div');
-    chip.className = 'appChip';
-    chip.dataset.app = app.name;
-    chip.textContent = app.name + (app.needsMac||app.needsCode?' *':'');
-    chip.addEventListener('click', function() {
-      var idx = selectedApps.indexOf(app.name);
-      if (idx===-1) { selectedApps.push(app.name); chip.classList.add('selected'); }
-      else { selectedApps.splice(idx,1); chip.classList.remove('selected'); }
-      updateAppRequirements();
-    });
-    grid.appendChild(chip);
+var clientAppOptions=[];
+var clientAppDraft=Object.create(null);
+function normalizeConnections(value) {
+  var n=Number(value);return n===2||n===3?n:1;
+}
+function connectionScreens(n) {
+  return '<span class="connectionScreens" aria-hidden="true">'+Array.from({length:normalizeConnections(n)},function(){return '<i class="connectionScreen"></i>';}).join('')+'</span>';
+}
+function connectionBadgeHtml(value) {
+  var n=normalizeConnections(value);
+  return '<span class="connectionBadge connections-'+n+'">'+connectionScreens(n)+'<span>'+n+(n===1?' conexión':' conexiones')+'</span></span>';
+}
+function setClientConnections(value) {
+  var n=normalizeConnections(value);
+  document.getElementById('fConnections').value=n;
+  var box=document.getElementById('connectionSelector');
+  box.innerHTML=[1,2,3].map(function(i){
+    return '<button type="button" class="connectionOption'+(i===n?' selected':'')+'" aria-pressed="'+(i===n)+'" onclick="setClientConnections('+i+')">'+connectionScreens(i)+'<strong>'+i+'</strong><small>'+(i===1?'conexión':'conexiones')+'</small></button>';
+  }).join('');
+}
+function appFieldKey(name){return Array.from(name).map(function(c){return c.codePointAt(0).toString(16);}).join('_');}
+function formAppDefinition(name){return clientAppOptions.find(function(a){return a.name===name;});}
+function resetOtherAppForm(){
+  document.getElementById('fOtraApp').value='';
+  document.getElementById('fOtraHasMac').value='no';
+  document.getElementById('fOtraHasCode').value='no';
+  renderOtraExtras();
+}
+function buildAppsGrid(existing) {
+  existing=Array.isArray(existing)?existing:[];
+  clientAppOptions=APPS.map(function(a){return Object.assign({},a);});
+  clientAppDraft=Object.create(null);
+  selectedApps=[];
+  existing.forEach(function(a){
+    if(!a||!a.name)return;
+    if(!selectedApps.includes(a.name))selectedApps.push(a.name);
+    clientAppDraft[a.name]=Object.assign({},a);
+    var def=formAppDefinition(a.name);
+    if(!def){
+      def={name:a.name,needsMac:!!a.mac,needsCode:!!a.code,isOther:a.name===OTHER_APP_NAME,retired:true};
+      clientAppOptions.push(def);
+    }
+    if(!def.isOther){def.needsMac=def.needsMac||!!a.mac;def.needsCode=def.needsCode||!!a.code;}
+  });
+  renderAppsGrid();
+}
+function renderAppsGrid(){
+  var grid=document.getElementById('appsGrid');grid.replaceChildren();
+  if(!clientAppOptions.length){
+    var note=document.createElement('p');note.className='panelLinksEditorIntro';note.textContent='No hay apps disponibles. Añade una desde Menú → Configurador de apps.';grid.append(note);
+  }
+  clientAppOptions.forEach(function(app){
+    var chip=document.createElement('button');chip.type='button';chip.className='appChip';chip.dataset.app=app.name;
+    var selected=selectedApps.includes(app.name);
+    chip.classList.toggle('selected',selected);chip.setAttribute('aria-pressed',String(selected));
+    chip.textContent=app.name+(app.needsMac||app.needsCode?' *':'')+(app.retired?' · retirada':'');
+    if(selected && selectedApps[0]===app.name)chip.textContent+=' · Principal';
+    chip.onclick=function(){
+      captureMacCodeDraft();
+      var idx=selectedApps.indexOf(app.name);
+      if(idx<0)selectedApps.push(app.name);else selectedApps.splice(idx,1);
+      renderAppsGrid();updateAppRequirements();
+    };
+    grid.append(chip);
   });
 }
-
-function updateAppRequirements() {
-  var noteEl = document.getElementById('appNote');
-  var macBox = document.getElementById('macCodeBox');
-  var otraBox = document.getElementById('otraAppBox');
-  var reqApps = selectedApps.filter(function(n){ var a=APPS.find(function(x){return x.name===n;}); return a&&(a.needsMac||a.needsCode); });
-  if (reqApps.length > 0) {
-    noteEl.style.display = 'block';
-    noteEl.innerHTML = 'AVISO: ' + reqApps.map(function(n){
-      var app = APPS.find(function(x){ return x.name===n; });
-      var requirements = [];
-      if (app && app.needsMac) requirements.push('MAC');
-      if (app && app.needsCode) requirements.push('Codigo');
-      return '<strong>'+esc(n)+'</strong> requiere '+requirements.join(' y ');
-    }).join(' &bull; ');
-    macBox.style.display = 'block';
-    renderMacCodeForms();
-  } else {
-    noteEl.style.display = 'none';
-    macBox.innerHTML = '';
-    macBox.style.display = 'none';
-  }
-  otraBox.style.display = selectedApps.indexOf('OTRA APP NO CONOCIDA')>=0 ? 'block' : 'none';
+function captureMacCodeDraft(){
+  selectedApps.forEach(function(n){
+    var v=clientAppDraft[n]||(clientAppDraft[n]={name:n}),k=appFieldKey(n);
+    var mac=document.getElementById('mac_'+k),code=document.getElementById('code_'+k);
+    if(mac)v.mac=mac.value;if(code)v.code=code.value;
+  });
 }
-
-function getExistingMacCodes() {
-  var map = {};
-  var id = document.getElementById('editId').value;
-  if (!id) return map;
-  var c = clients.find(function(x){ return x.id===id; });
-  if (!c||!c.apps) return map;
-  c.apps.forEach(function(a){ if(a.mac||a.code) map[a.name]={mac:a.mac,code:a.code}; });
-  return map;
+function updateAppRequirements(){
+  var note=document.getElementById('appNote'),box=document.getElementById('macCodeBox');
+  var req=selectedApps.map(formAppDefinition).filter(function(a){return a&&!a.isOther&&(a.needsMac||a.needsCode);});
+  note.style.display=req.length?'block':'none';
+  note.textContent=req.map(function(a){return a.name+' requiere '+[a.needsMac?'MAC':'',a.needsCode?'código':''].filter(Boolean).join(' y ');}).join(' • ');
+  box.style.display=req.length?'block':'none';
+  renderMacCodeForms();
+  document.getElementById('otraAppBox').style.display=selectedApps.includes(OTHER_APP_NAME)?'block':'none';
 }
-
-function renderMacCodeForms() {
-  var box = document.getElementById('macCodeBox');
-  box.innerHTML = '';
-  var existing = getExistingMacCodes();
-  var reqApps = selectedApps.filter(function(n){ var a=APPS.find(function(x){return x.name===n;}); return a&&(a.needsMac||a.needsCode); });
-  reqApps.forEach(function(appName) {
-    var app = APPS.find(function(x){ return x.name===appName; });
-    if (!app) return;
-    var prev = existing[appName]||{};
-    var k = appName.replace(/\s/g,'_').replace(/[^a-zA-Z0-9_]/g,'');
-    var row = document.createElement('div');
-    row.className = app.needsMac && app.needsCode ? 'formRow2' : '';
-    row.innerHTML = '';
-    if (app.needsMac) {
-      row.innerHTML += '<div class="formGroup"><label>MAC de '+esc(appName)+' <span class="required-star">*</span></label><input type="text" id="mac_'+k+'" placeholder="MAC o identificador de la app" maxlength="40" value="'+esc(prev.mac||'')+'"/></div>';
+function renderMacCodeForms(){
+  var box=document.getElementById('macCodeBox');box.replaceChildren();
+  selectedApps.forEach(function(n){
+    var app=formAppDefinition(n);
+    if(!app||app.isOther||(!app.needsMac&&!app.needsCode))return;
+    var prev=clientAppDraft[n]||{},k=appFieldKey(n);
+    var row=document.createElement('div');row.className=app.needsMac&&app.needsCode?'formRow2':'';
+    [['mac','MAC',app.needsMac],['code','Código',app.needsCode]].forEach(function(d){
+      if(!d[2])return;
+      var group=document.createElement('div');group.className='formGroup';
+      var label=document.createElement('label');label.textContent=d[1]+' de '+n+' *';
+      var input=document.createElement('input');input.type='text';input.id=d[0]+'_'+k;label.htmlFor=input.id;input.value=prev[d[0]]||'';
+      input.placeholder=d[0]==='mac'?'MAC o identificador de la app':'Código';
+      if(d[0]==='mac'){input.maxLength=40;formatMacInput(input);}
+      group.append(label,input);row.append(group);
+    });
+    box.append(row);
+  });
+}
+function serializeClientAppForm(){
+  captureMacCodeDraft();
+  return selectedApps.map(function(n){
+    var def=formAppDefinition(n),obj=Object.assign({},clientAppDraft[n]||{},{name:n});
+    if(n===OTHER_APP_NAME){
+      obj.customName=document.getElementById('fOtraApp').value.trim();
+      if(!obj.customName)throw new Error('Especifica el nombre de la app.');
+      delete obj.mac;delete obj.code;
+      if(document.getElementById('fOtraHasMac').value==='si'&&document.getElementById('fOtraMac'))obj.mac=document.getElementById('fOtraMac').value.trim();
+      if(document.getElementById('fOtraHasCode').value==='si'&&document.getElementById('fOtraCode'))obj.code=document.getElementById('fOtraCode').value.trim();
+    }else{
+      if(def&&def.needsMac){obj.mac=String(obj.mac||'').trim();if(!obj.mac)throw new Error('MAC de '+n+' es obligatoria.');}
+      if(def&&def.needsCode){obj.code=String(obj.code||'').trim();if(!obj.code)throw new Error('Código de '+n+' es obligatorio.');}
     }
-    if (app.needsCode) {
-      row.innerHTML += '<div class="formGroup"><label>Codigo de '+esc(appName)+' <span class="required-star">*</span></label><input type="text" id="code_'+k+'" placeholder="Codigo" value="'+esc(prev.code||'')+'"/></div>';
-    }
-    box.appendChild(row);
-    var macInput = document.getElementById('mac_'+k);
-    if (macInput) formatMacInput(macInput);
+    return obj;
   });
 }
 
@@ -4440,13 +4526,18 @@ function renderOtraExtras() {
   var hasMac = document.getElementById('fOtraHasMac').value==='si';
   var hasCode = document.getElementById('fOtraHasCode').value==='si';
   var box = document.getElementById('otraExtrasBox');
+  var oldMac = document.getElementById('fOtraMac');
+  var oldCode = document.getElementById('fOtraCode');
+  var previousMac = oldMac ? oldMac.value : '';
+  var previousCode = oldCode ? oldCode.value : '';
   box.innerHTML = '';
   if (hasMac||hasCode) {
     var row = document.createElement('div'); row.className='formRow2';
     if (hasMac) row.innerHTML += '<div class="formGroup"><label>MAC</label><input type="text" id="fOtraMac" placeholder="MAC o identificador de la app" maxlength="40"/></div>';
     if (hasCode) row.innerHTML += '<div class="formGroup"><label>Codigo</label><input type="text" id="fOtraCode" placeholder="Codigo"/></div>';
     box.appendChild(row);
-    if (hasMac && document.getElementById('fOtraMac')) formatMacInput(document.getElementById('fOtraMac'));
+    if (hasMac && document.getElementById('fOtraMac')) { document.getElementById('fOtraMac').value=previousMac; formatMacInput(document.getElementById('fOtraMac')); }
+    if (hasCode && document.getElementById('fOtraCode')) document.getElementById('fOtraCode').value=previousCode;
   }
 }
 
@@ -4470,7 +4561,9 @@ function openNewClient() {
   if (document.getElementById('fInitialPaymentMethod')) document.getElementById('fInitialPaymentMethod').value='Bizum';
   if (document.getElementById('fInitialPaymentNotes')) document.getElementById('fInitialPaymentNotes').value='';
   document.getElementById('formError').style.display='none';
-  buildAppsGrid(); updateAppRequirements();
+  setClientConnections(1);
+  resetOtherAppForm();
+  buildAppsGrid([]); updateAppRequirements();
   openSheet('clientSheet','clientOverlay');
 }
 
@@ -4503,22 +4596,18 @@ function editClient(id) {
   if (document.getElementById('fInitialAmount')) document.getElementById('fInitialAmount').value='';
   if (document.getElementById('fInitialPaymentNotes')) document.getElementById('fInitialPaymentNotes').value='';
   document.getElementById('formError').style.display='none';
-  buildAppsGrid();
-  selectedApps=(c.apps||[]).map(function(a){return a.name;});
-  selectedApps.forEach(function(n){ var ch=document.querySelector('[data-app="'+n+'"]'); if(ch) ch.classList.add('selected'); });
+  setClientConnections(c.connections);
+  resetOtherAppForm();
+  buildAppsGrid(c.apps || []);
   updateAppRequirements();
-  if (selectedApps.indexOf('OTRA APP NO CONOCIDA')>=0) {
-    var otra=(c.apps||[]).find(function(a){return a.name==='OTRA APP NO CONOCIDA';});
-    if (otra) {
-      document.getElementById('fOtraApp').value=otra.customName||'';
-      document.getElementById('fOtraHasMac').value=otra.mac?'si':'no';
-      document.getElementById('fOtraHasCode').value=otra.code?'si':'no';
-      renderOtraExtras();
-      setTimeout(function(){
-        if(otra.mac&&document.getElementById('fOtraMac')) document.getElementById('fOtraMac').value=otra.mac;
-        if(otra.code&&document.getElementById('fOtraCode')) document.getElementById('fOtraCode').value=otra.code;
-      },50);
-    }
+  var otra=(c.apps||[]).find(function(a){return a.name===OTHER_APP_NAME;});
+  if (otra) {
+    document.getElementById('fOtraApp').value=otra.customName||'';
+    document.getElementById('fOtraHasMac').value=otra.mac?'si':'no';
+    document.getElementById('fOtraHasCode').value=otra.code?'si':'no';
+    renderOtraExtras();
+    if(otra.mac && document.getElementById('fOtraMac')) document.getElementById('fOtraMac').value=otra.mac;
+    if(otra.code && document.getElementById('fOtraCode')) document.getElementById('fOtraCode').value=otra.code;
   }
   openSheet('clientSheet','clientOverlay');
 }
@@ -4554,30 +4643,9 @@ async function saveClient(markInitialPending) {
   if(!pass){errEl.textContent='La contrasena es obligatoria.';errEl.style.display='block';return;}
   if(!expiry){errEl.textContent='La fecha de expiracion es obligatoria.';errEl.style.display='block';return;}
   if(selectedApps.length===0){errEl.textContent='Selecciona al menos una app.';errEl.style.display='block';return;}
-  for(var i=0;i<selectedApps.length;i++){
-    var an=selectedApps[i];
-    var ad=APPS.find(function(x){return x.name===an;});
-    var k=an.replace(/\s/g,'_').replace(/[^a-zA-Z0-9_]/g,'');
-    if(ad&&ad.needsMac){var me=document.getElementById('mac_'+k);if(!me||!me.value.trim()){errEl.textContent='MAC de '+an+' es obligatoria.';errEl.style.display='block';return;}}
-    if(ad&&ad.needsCode){var ce=document.getElementById('code_'+k);if(!ce||!ce.value.trim()){errEl.textContent='Codigo de '+an+' es obligatorio.';errEl.style.display='block';return;}}
-  }
-  if(selectedApps.indexOf('OTRA APP NO CONOCIDA')>=0&&!document.getElementById('fOtraApp').value.trim()){
-    errEl.textContent='Especifica el nombre de la app.';errEl.style.display='block';return;
-  }
-  var appsData=selectedApps.map(function(an){
-    var ad=APPS.find(function(x){return x.name===an;});
-    var obj={name:an};
-    if(an==='OTRA APP NO CONOCIDA'){
-      obj.customName=document.getElementById('fOtraApp').value.trim();
-      if(document.getElementById('fOtraHasMac').value==='si'&&document.getElementById('fOtraMac')) obj.mac=document.getElementById('fOtraMac').value.trim();
-      if(document.getElementById('fOtraHasCode').value==='si'&&document.getElementById('fOtraCode')) obj.code=document.getElementById('fOtraCode').value.trim();
-    } else if(ad&&(ad.needsMac||ad.needsCode)){
-      var k=an.replace(/\s/g,'_').replace(/[^a-zA-Z0-9_]/g,'');
-      if(ad.needsMac) obj.mac=document.getElementById('mac_'+k).value.trim();
-      if(ad.needsCode) obj.code=document.getElementById('code_'+k).value.trim();
-    }
-    return obj;
-  });
+  var appsData;
+  try { appsData = serializeClientAppForm(); }
+  catch(e) {errEl.textContent=e.message;errEl.style.display='block';return;}
   try {
     var existingClient = id ? clients.find(function(x){ return x.id === id; }) : null;
     var clientObj = {
@@ -4589,6 +4657,7 @@ async function saveClient(markInitialPending) {
       phone:phone,
       expiry:expiry,
       service:service,
+      connections:normalizeConnections(document.getElementById("fConnections").value),
       notes:notes,
       tags:tags,
       apps:appsData,
@@ -4698,7 +4767,7 @@ function viewClient(id) {
   html+=  '</div>';
   html+=  '<div class="premiumHeroBadges">';
   html+=    '<span class="badge '+(c.service==='TODO'?'badgeTodo':'badgeEs')+'">'+svcLabel+'</span>';
-  html+=    statusBadge(c.expiry);
+  html+=    statusBadge(c.expiry) + connectionBadgeHtml(c.connections);
   html+=    (clientHasPendingPayment(c)?' <span class="badge badgePayPending">Pago pendiente</span>':'');
   html+=    (clientHasRenewalNotice(c)?' <span class="badge badgeAdvised">Avisado</span>':'');
   html+=    renewalReplyBadgeHtml(c);
@@ -5439,7 +5508,7 @@ function importExcel(event) {
         var avisoImported = avisoRaw === 'si' || avisoRaw === 'sí' || avisoRaw === 'true' || avisoRaw === '1';
         var contestadoRaw = String(row['ContestadoAviso'] || '').trim().toLowerCase();
         var contestadoImported = contestadoRaw === 'si' || contestadoRaw === 'sí' || contestadoRaw === 'true' || contestadoRaw === '1';
-        var nc={id:rowId,clientCode:String(row['ID cliente']||row['ID Cliente']||'').trim(),name:row['Nombre']||'',user:row['Usuario']||'',pass:row['Contrasena']||'',phone:cleanPhone(row['Telefono']||row['Teléfono']||row['Phone']||''),service:svc,expiry:importedExpiry,notes:row['Notas']||'',tags:normalizeClientTags(row['Etiquetas']||''),apps:apps.length?apps:[],createdAt:row['Creado']||new Date().toISOString(),avisoRenovacionEnviado:avisoImported,avisoRenovacionFecha:row['FechaAviso']?normalizeImportDate(row['FechaAviso']):null,avisoRenovacionExpiracion:avisoImported?importedExpiry:null,avisoRenovacionContestado:avisoImported&&contestadoImported,avisoRenovacionContestadoFecha:row['FechaContestacion']?normalizeImportDate(row['FechaContestacion']):null,avisoRenovacionContestadoExpiracion:(avisoImported&&contestadoImported)?importedExpiry:null};
+        var nc={id:rowId,clientCode:String(row['ID cliente']||row['ID Cliente']||'').trim(),name:row['Nombre']||'',user:row['Usuario']||'',pass:row['Contrasena']||'',phone:cleanPhone(row['Telefono']||row['Teléfono']||row['Phone']||''),service:svc,connections:normalizeConnections(row['Conexiones'] || (existingIdx>=0 ? clients[existingIdx].connections : 1)),expiry:importedExpiry,notes:row['Notas']||'',tags:normalizeClientTags(row['Etiquetas']||''),apps:apps.length?apps:[],createdAt:row['Creado']||new Date().toISOString(),avisoRenovacionEnviado:avisoImported,avisoRenovacionFecha:row['FechaAviso']?normalizeImportDate(row['FechaAviso']):null,avisoRenovacionExpiracion:avisoImported?importedExpiry:null,avisoRenovacionContestado:avisoImported&&contestadoImported,avisoRenovacionContestadoFecha:row['FechaContestacion']?normalizeImportDate(row['FechaContestacion']):null,avisoRenovacionContestadoExpiracion:(avisoImported&&contestadoImported)?importedExpiry:null};
         var saved = await saveClientToStore(nc);
         if(existingIdx>=0) clients[existingIdx]=saved; else clients.push(saved);
         imported++;
@@ -9130,14 +9199,11 @@ function finalEnhancementsBoot() {
 }
 document.addEventListener('DOMContentLoaded', function(){
   setTimeout(finalEnhancementsBoot, 800);
-  setTimeout(refreshPanelLinksSoon, 1000);
+
 });
 
 
-document.addEventListener('DOMContentLoaded', function(){
-  setTimeout(refreshPanelLinksSoon, 250);
-  setTimeout(refreshPanelLinksSoon, 1800);
-});
+
 
 
 // ========== PROTECCION DE SELECCION EN CARTELERA ADMIN ==========
