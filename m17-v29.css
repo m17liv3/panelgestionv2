@@ -1,0 +1,141 @@
+/* M17LIV3 29 — Inicio premium, tareas y filtros. Se carga después del tema actual. */
+#loginPage {
+  padding: clamp(14px,4vw,36px) !important;
+  overflow:auto !important;
+  background:radial-gradient(ellipse at 50% 7%,#172b3b 0%,#0a111d 52%,#070b13 100%) !important;
+}
+#loginPage #loginBox.m17PremiumLogin {
+  box-sizing:border-box !important;width:100% !important;max-width:410px !important;
+  padding:clamp(23px,5vw,36px) !important;border:1px solid #263449 !important;
+  border-radius:24px !important;background:#101824 !important;
+  box-shadow:0 20px 70px #0006 !important;
+}
+.m17LoginBrand {
+  margin:0 0 25px;display:flex;justify-content:center;align-items:center;
+  letter-spacing:-.055em;font-size:clamp(34px,8vw,42px);line-height:1;font-weight:900;color:#f6f9fc;
+}
+.m17LoginBrand span{color:#55d9e8;margin-left:2px}
+#loginPage #loginBox h2 {
+  margin:0 0 6px !important;color:#f3f6fa !important;text-transform:none !important;
+  text-align:center;font-size:clamp(1.3rem,4.7vw,1.55rem) !important;letter-spacing:-.035em !important;font-weight:760;
+}
+#loginPage #loginBox p {font-size:.87rem !important;color:#a6b5c8 !important;margin:0 0 25px !important;line-height:1.45}
+.m17LoginLabel{display:block;color:#cad5e1;font-weight:650;font-size:.81rem;margin:14px 0 7px}
+#loginPage #loginBox .inp {
+  width:100% !important;min-width:0 !important;margin:0 !important;height:50px !important;
+  background:#0b121e !important;color:#f2f6fa !important;border:1px solid #303d50 !important;
+  border-radius:11px !important;font-size:1rem !important;padding:13px 15px !important;
+  box-shadow:none !important;outline:none;
+}
+#loginPage #loginBox .inp::placeholder{color:#8592a4 !important}
+#loginPage #loginBox .inp:focus{border-color:#55d9e8 !important;box-shadow:0 0 0 3px #55d9e820 !important}
+.m17PassField{position:relative;display:flex}
+#loginPage #loginBox .m17PassField .inp{padding-right:91px !important}
+.m17PassToggle{position:absolute;right:9px;top:50%;transform:translateY(-50%);background:transparent !important;border:none !important;box-shadow:none !important;color:#80deea !important;font-weight:700;font-size:.77rem;padding:10px 6px;cursor:pointer}
+#loginPage #loginBox .rememberDeviceRow {
+  border:0 !important;background:none !important;padding:0 !important;margin:20px 0 !important;
+  box-shadow:none !important;color:#c5cfdb !important;font-size:.82rem !important;display:flex;align-items:center;gap:8px;
+}
+#loginPage #loginBox .rememberDeviceRow input {accent-color:#55d9e8}
+#loginPage #loginBox .rememberDeviceRow span{color:#c5cfdb !important;font-weight:500 !important}
+#loginPage #loginBox .btnMain{
+  background:#55d9e8 !important;color:#061922 !important;box-shadow:none !important;border:0 !important;
+  border-radius:11px !important;height:51px !important;font-size:1rem !important;font-weight:800;
+}
+#loginPage #loginBox .btnMain:hover{background:#7de3ee !important}
+#loginPage #loginBox #loginErr{margin:14px 0 4px !important;font-size:.84rem;line-height:1.4}
+/* Modo día: mismo diseño, respetando la preferencia del usuario. */
+html[data-theme="light"] #loginPage{background:radial-gradient(ellipse at 50% 7%,#e0f3f5,#eef3f8 65%) !important}
+html[data-theme="light"] #loginPage #loginBox.m17PremiumLogin{background:#fff !important;border-color:#d5e0e9 !important;box-shadow:0 22px 65px #28436218 !important}
+html[data-theme="light"] .m17LoginBrand,html[data-theme="light"] #loginPage #loginBox h2{color:#12243a !important}
+html[data-theme="light"] .m17LoginBrand span{color:#008eaa}
+html[data-theme="light"] #loginPage #loginBox p,html[data-theme="light"] .m17LoginLabel,html[data-theme="light"] #loginPage #loginBox .rememberDeviceRow span{color:#4d6277 !important}
+html[data-theme="light"] #loginPage #loginBox .inp{background:#f5f8fb !important;border-color:#cddae4 !important;color:#152539 !important}
+html[data-theme="light"] #loginPage #loginBox .inp::placeholder{color:#76879a !important}
+html[data-theme="light"] .m17PassToggle{color:#007e98 !important}
+/* Filtro combinado con búsqueda y estado de cliente */
+.m17ConnectionsFilter{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0 10px;padding:10px 12px;border:1px solid var(--border,#2a3a4b);border-radius:11px;background:var(--card,#0d1826)}
+.m17ConnectionsFilter label{font-size:.82rem;font-weight:720;color:var(--text,#e8f4ff)}
+.m17ConnectionsFilter select{min-width:125px;max-width:65%;padding:8px 10px;min-height:36px;border:1px solid var(--border,#2c4258);border-radius:8px;background:var(--bg,#0b1421);color:var(--text,#e8f4ff);font-size:.83rem;font-weight:650}
+/* Inicio: dos contadores discretos, no visibles en búsqueda de clientes */
+.m17HomeTools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:10px;margin:12px 0 16px}
+#mainScroll.clientsViewActive .m17HomeTools{display:none!important}
+.m17HomeTaskCard,.m17HomeVisits{width:100%;min-width:0;text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:9px;padding:14px 13px;border:1px solid var(--border,#294052);border-radius:13px;background:var(--card,#0d1826);color:var(--text,#e8f4ff);box-shadow:none}
+.m17HomeTaskCard{cursor:pointer}
+.m17HomeLabel{font-size:.8rem;font-weight:750;color:var(--muted,#8da1b7)}
+.m17HomeTaskNumbers{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.m17HomeTaskNumbers strong,.m17VisitNumbers strong{font-size:clamp(1.15rem,4vw,1.75rem);letter-spacing:-.045em;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.m17HomeTaskNumbers small,.m17VisitNumbers small,.m17HomeSub{font-size:.69rem;color:var(--muted,#8da1b7);line-height:1.25}
+.m17VisitNumbers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.m17VisitNumbers>div{display:flex;flex-direction:column;gap:5px}
+#m17VisitsToday{color:var(--green,#56df9b)}
+/* Panel de tareas — mismo sistema de hojas y botones que la aplicación. */
+#m17TaskSheet.m17TaskSheet{height:min(90vh,920px);height:min(90dvh,920px);max-height:92vh;overflow-y:auto}
+.m17TaskBody{min-width:0;display:block}
+.m17TaskBody :where(button,select,input,textarea):focus-visible,.m17ClientTasksList select:focus-visible,.m17ConnectionsFilter select:focus-visible{outline:2px solid var(--cyan,#55d9e8);outline-offset:2px}
+.m17TaskBody button:disabled,.m17TaskBody select:disabled{opacity:.55;cursor:not-allowed}
+.m17TaskToolbar{display:flex;gap:8px;align-items:center;margin:10px 0}
+.m17TaskToolbar>*{flex:1}
+.m17PrimaryBtn,.m17SecondaryBtn{min-height:41px;border-radius:10px;padding:10px 12px;font-weight:750;font-size:.83rem;cursor:pointer;line-height:1.3}
+.m17PrimaryBtn{color:#06202a;background:var(--cyan,#55d9e8);border:1px solid transparent}
+.m17SecondaryBtn{color:var(--text,#e8f4ff);background:var(--card,#0d1826);border:1px solid var(--border,#2b4056)}
+.m17TaskTabs{display:flex;gap:6px;border-radius:11px;background:var(--bg,#08121e);padding:4px;margin:14px 0}
+.m17TaskTabs button{flex:1;border:1px solid transparent;background:transparent;color:var(--muted,#91a6b8);font-weight:750;font-size:.85rem;padding:10px;border-radius:8px;cursor:pointer}
+.m17TaskTabs button.selected{background:var(--card,#142536);border-color:var(--border,#354a60);color:var(--text,#e8f4ff)}
+.m17RetirementShortcut{background:rgba(78,202,220,.065);border:1px solid rgba(78,202,220,.27);color:var(--cyan,#55d9e8);border-radius:10px;padding:11px;text-align:left;width:100%;font-size:.8rem;font-weight:700;margin-bottom:12px;cursor:pointer}
+.m17TaskLabel,.m17TaskForm label:not(.m17Check):not(.m17PickerRow){display:block;font-size:.82rem;font-weight:700;margin:12px 0 6px;color:var(--text,#e8f4ff)}
+.m17TaskSelect,.m17TaskForm :is(input:not([type=checkbox]):not([type=radio]),select,textarea),.m17TaskSearch :is(input,select),.m17TaskState {
+  width:100%;min-width:0;box-sizing:border-box;background:var(--bg,#0a1422);border:1px solid var(--border,#30465b);color:var(--text,#edf5fd);
+  border-radius:9px;min-height:40px;padding:9px 10px;font-size:.85rem
+}
+.m17TaskTitleRow{display:flex;margin:14px 0 6px;padding:12px;border:1px solid var(--border,#2b4056);background:var(--card,#101e2b);border-radius:12px}
+.m17TaskTitleRow h4{font-size:1.02rem;line-height:1.3;overflow-wrap:anywhere;margin:0 0 4px}
+.m17TaskTitleRow p{margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.82rem;color:var(--muted,#a4b1c3)}
+.m17TaskTitleRow small{font-size:.72rem;color:var(--muted,#a4b1c3)}
+.m17Progress{margin:14px 0 10px;display:grid;gap:7px}
+.m17Progress>div:first-child{display:flex;justify-content:space-between;gap:12px;align-items:baseline;font-size:.77rem;color:var(--muted,#a3b6c8)}
+.m17ProgressTrack{height:6px;background:var(--border,#283949);border-radius:20px;overflow:hidden}
+.m17ProgressTrack i{display:block;background:var(--green,#57d99d);height:100%;border-radius:20px}
+.m17TaskCounts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:9px 0 13px}
+.m17Count{background:var(--card,#101c2a);border:1px solid var(--border,#2b3c4d);border-radius:10px;text-align:left;padding:9px 8px;min-width:0;min-height:65px;display:flex;flex-direction:column;gap:4px;cursor:pointer;color:var(--text,#e8f4ff)}
+.m17Count strong{font-size:1.45rem;font-weight:800;line-height:1;letter-spacing:-.03em}
+.m17Count span{font-size:.68rem;line-height:1.25;font-weight:650;overflow-wrap:anywhere}
+.m17Count.selected{outline:2px solid var(--cyan,#55d9e8);outline-offset:-2px}
+.m17Status-pending{--st-color:#f77782}
+.m17Status-requested{--st-color:#e6ad58}
+.m17Status-in_progress{--st-color:#66bcff}
+.m17Status-done{--st-color:#4cd99e}
+.m17Status-not_applicable{--st-color:#a6b2c5}
+.m17Status-all{--st-color:var(--text,#e7eff8)}
+.m17Count strong{color:var(--st-color)}
+.m17TaskState{color:var(--st-color,var(--text,#e8f4ff));font-size:.77rem;font-weight:650;min-width:0;max-width:195px}
+.m17TaskState option{color:var(--text,#e8f4ff);background:var(--bg,#0a1422)}
+.m17TaskSearch{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:7px}
+.m17TaskResultCount,.m17FormHint{font-size:.76rem;color:var(--muted,#93a7ba);margin:10px 0 7px;line-height:1.45}
+.m17Assignment,.m17ClientTask{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 9px;border:1px solid var(--border,#293e52);border-radius:10px;margin-bottom:6px;background:var(--card,#0e1c2a)}
+.m17AssignmentInfo,.m17ClientTask>div{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.m17AssignmentInfo strong,.m17ClientTask strong{overflow-wrap:anywhere;font-size:.84rem;font-weight:750}
+.m17AssignmentInfo small,.m17ClientTask small{overflow-wrap:anywhere;color:var(--muted,#91a6ba);font-size:.71rem}
+.m17Assignment select,.m17ClientTask select{flex:0 1 43%}
+.m17TextBtn{border:0;background:transparent;color:var(--cyan,#55d9e8);text-align:left;cursor:pointer;padding:4px 0;font-weight:700;font-size:.75rem}
+.m17TaskEmpty{padding:14px 10px;color:var(--muted,#9badc1);background:var(--card,#111d2a);border:1px dashed var(--border,#34485a);border-radius:10px;margin:10px 0;line-height:1.5;font-size:.82rem}
+.m17TaskContext{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;background:var(--card,#101e2b);color:var(--text,#e8f4ff);font-size:.82rem;align-items:center}
+.m17TaskContext button{border:0;background:none;color:var(--cyan,#55d9e8);font-size:.8rem;font-weight:700}
+.m17TaskForm{display:flex;flex-direction:column;gap:6px}
+.m17TaskForm .m17Check{display:flex;align-items:center;gap:8px;font-size:.85rem;margin:9px 0;color:var(--text,#e8f4ff)}
+.m17TaskForm input[type=checkbox],.m17TaskForm input[type=radio]{accent-color:var(--cyan,#55d9e8)}
+#m17PickerCount{font-size:.75rem;color:var(--muted,#91a6b8);margin:10px 0}
+#m17PickerList{max-height:310px;overflow-y:auto}
+.m17PickerRow{display:flex;align-items:center;gap:12px;padding:10px 8px;border-bottom:1px solid var(--border,#293b4e);cursor:pointer}
+.m17PickerRow span{min-width:0;display:flex;flex-direction:column;gap:4px}
+.m17PickerRow strong,.m17PickerRow small{overflow-wrap:anywhere}
+.m17PickerRow strong{font-size:.84rem}
+.m17PickerRow small{font-size:.73rem;color:var(--muted,#91a6b8)}
+.m17More,.m17ClientTaskBtn{width:100%;margin-top:7px}
+@media(min-width:720px){.m17HomeTools{grid-template-columns:repeat(2,minmax(0,1fr))}.m17TaskCounts{grid-template-columns:repeat(6,minmax(0,1fr))}.m17Assignment select{max-width:220px}}
+@media(max-width:350px){.m17HomeTools{grid-template-columns:1fr}.m17TaskCounts{grid-template-columns:repeat(2,minmax(0,1fr))}.m17TaskSearch{grid-template-columns:1fr}.m17Assignment{flex-wrap:wrap}.m17Assignment select{flex:1 1 100%;max-width:none}}
+html[data-theme="light"] .m17Status-pending{--st-color:#bc3345}
+html[data-theme="light"] .m17Status-requested{--st-color:#9c6110}
+html[data-theme="light"] .m17Status-in_progress{--st-color:#196fb4}
+html[data-theme="light"] .m17Status-done{--st-color:#147d4e}
+html[data-theme="light"] .m17Status-not_applicable{--st-color:#50637a}
